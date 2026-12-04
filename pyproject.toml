@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "engineer-drill"
+version = "0.1.0"
+description = "A terminal study partner for your code and systems engineering"
+requires-python = ">=3.11"
+dependencies = ["textual>=0.89,<9"]
+
+[project.scripts]
+engineer-drill = "engineer_drill.__main__:main"
+engineer-drill-server = "engineer_drill.__main__:serve_main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

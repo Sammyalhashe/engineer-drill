@@ -1,0 +1,36 @@
+# Uses your existing Claude Code login. No API keys are stored here.
+[agent]
+# Any adapter can read a prompt from stdin and write one JSON object to stdout.
+# The application supplies the response schema in each prompt.
+command = ["claude", "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
+timeout = 180
+
+[git]
+# Clone/fetch timeout in seconds (1–7200), independent of the agent timeout.
+# Configure credentials and SSH host trust before starting a study session.
+timeout = 900
+
+[study]
+topics = ["concurrency", "c++", "rust", "low-level", "firmware", "architecture"]
+# Probability of a project question when generating a new card in Mixed mode.
+# Due reviews are served first. No configured projects means knowledge only.
+project_probability = 0.5
+# Favor weak areas and use relevant past feedback when generating new questions.
+# Disabling this keeps history, progress reports, and scheduled reviews.
+adaptive = true
+max_context_chars = 28000
+
+[[projects]]
+name = "local-project"
+path = "~/src/my-project"
+features = ["work queue and shutdown", "error handling", "memory ownership"]
+exclude = ["private/*", "fixtures/*"]
+
+# [[projects]]
+# name = "work-project"
+# repo = "git@github.example.com:team/project.git"
+# features = ["the event loop", "retry behavior"]
+
+# [[projects]]
+# name = "personal-project"
+# repo = "https://github.com/your-user/your-project"
