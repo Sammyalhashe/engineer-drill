@@ -94,8 +94,8 @@ engineer-drill-server
 The root flake also exposes `nix run .#engineer-drill-server`. The server listens on
 `http://127.0.0.1:8765` by default and uses the same configuration and SQLite history
 as the TUI. `--config /path/to/config.toml`, `--port 8766`, and `--demo` work with
-the server command too. Home Manager installs the commands; it does not start a
-background service.
+the server command too. Home Manager installs the commands and can also run the
+server as a systemd user service (see below).
 
 The headless server logs to stderr at `INFO` by default. UTC timestamps, request IDs,
 methods, route names, response statuses, and durations show when a request arrives
@@ -128,6 +128,32 @@ That embedded server uses a private random bearer token shared only with its TUI
 Quitting a connected TUI closes its requests; the shared server and any active
 agent operation keep running. Server-side configuration, projects, source paths,
 agent credentials, and history belong to the machine running the server.
+
+### Shared server with Home Manager
+
+Run one server for several machines, and point each machine's TUI at it. Binding
+beyond loopback requires a bearer token; keep it in a secret file (e.g. sops-nix),
+never in the Nix store.
+
+```nix
+# Server (Linux, systemd user service; enable lingering to run without a login).
+services.engineer-drill-server = {
+  enable = true;
+  host = "0.0.0.0";
+  tokenFile = "/run/secrets/engineer_drill_api_token";
+};
+
+# Clients: `engineer-drill` now always connects to the shared server.
+programs.engineer-drill = {
+  enable = true;
+  server.url = "http://studybox:8765";
+  server.tokenFile = "/run/secrets/engineer_drill_api_token";
+};
+```
+
+The service resolves the agent command from the user's profile, so the agent uses
+that user's own CLI configuration. Use `nix run github:Sammyalhashe/engineer-drill -- --demo`
+for a local offline session on a client.
 
 For example, using `curl` and `jq` in a second terminal:
 

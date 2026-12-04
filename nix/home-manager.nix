@@ -6,7 +6,31 @@
 }:
 let
   cfg = config.programs.engineer-drill;
+  serverCfg = config.services.engineer-drill-server;
   toml = pkgs.formats.toml { };
+  engineerDrill = lib.getExe' cfg.package "engineer-drill";
+  exportToken =
+    tokenFile:
+    lib.optionalString (tokenFile != null) ''
+      ENGINEER_DRILL_API_TOKEN="$(< ${lib.escapeShellArg tokenFile})"
+      export ENGINEER_DRILL_API_TOKEN
+    '';
+  remoteClient = pkgs.writeShellScriptBin "engineer-drill" ''
+    ${exportToken cfg.server.tokenFile}
+    exec ${engineerDrill} --server ${lib.escapeShellArg cfg.server.url} "$@"
+  '';
+  serverScript = pkgs.writeShellScript "engineer-drill-serve" ''
+    ${exportToken serverCfg.tokenFile}
+    exec ${engineerDrill} serve --host ${lib.escapeShellArg serverCfg.host} --port ${toString serverCfg.port}
+  '';
+  tokenFileOption =
+    description:
+    lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "/run/secrets/engineer_drill_api_token";
+      inherit description;
+    };
 in
 {
   options.programs.engineer-drill = {
@@ -44,12 +68,78 @@ in
         }
       '';
     };
-  };
-
-  config = lib.mkIf cfg.enable {
-    home.packages = [ cfg.package ];
-    xdg.configFile."engineer-drill/config.toml" = lib.mkIf (cfg.settings != { }) {
-      source = toml.generate "engineer-drill-config.toml" cfg.settings;
+    server = {
+      url = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "http://studybox:8765";
+        description = ''
+          Point the `engineer-drill` command at a shared server instead of running
+          locally. Questions, grading, and progress then come from that server.
+        '';
+      };
+      tokenFile = tokenFileOption "File holding the server's bearer token, read at launch.";
     };
   };
+
+  options.services.engineer-drill-server = {
+    enable = lib.mkEnableOption "the Engineer Drill HTTP API as a systemd user service";
+    host = lib.mkOption {
+      type = lib.types.str;
+      default = "127.0.0.1";
+      description = "Address to bind. Anything but loopback requires `tokenFile`.";
+    };
+    port = lib.mkOption {
+      type = lib.types.port;
+      default = 8765;
+      description = "Port to listen on.";
+    };
+    tokenFile = tokenFileOption "File holding the bearer token clients must send, read at start.";
+  };
+
+  config = lib.mkMerge [
+    (lib.mkIf cfg.enable {
+      home.packages = [
+        cfg.package
+      ]
+      ++ lib.optional (cfg.server.url != null) (lib.hiPrio remoteClient);
+    })
+
+    (lib.mkIf (cfg.enable || serverCfg.enable) {
+      xdg.configFile."engineer-drill/config.toml" = lib.mkIf (cfg.settings != { }) {
+        source = toml.generate "engineer-drill-config.toml" cfg.settings;
+      };
+    })
+
+    (lib.mkIf serverCfg.enable {
+      assertions = [
+        {
+          assertion = pkgs.stdenv.hostPlatform.isLinux;
+          message = "services.engineer-drill-server uses systemd and is Linux-only.";
+        }
+        {
+          assertion =
+            lib.elem serverCfg.host [
+              "127.0.0.1"
+              "::1"
+              "localhost"
+            ]
+            || serverCfg.tokenFile != null;
+          message = "services.engineer-drill-server.tokenFile is required when binding beyond loopback.";
+        }
+      ];
+
+      systemd.user.services.engineer-drill-server = {
+        Unit.Description = "Engineer Drill HTTP API";
+        Service = {
+          ExecStart = "${serverScript}";
+          # The agent command (e.g. claude) is resolved from the user's profile.
+          Environment = [ "PATH=${config.home.profileDirectory}/bin:/run/current-system/sw/bin" ];
+          Restart = "on-failure";
+          RestartSec = 5;
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+    })
+  ];
 }
