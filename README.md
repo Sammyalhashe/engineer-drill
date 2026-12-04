@@ -132,8 +132,10 @@ agent credentials, and history belong to the machine running the server.
 ### Shared server with Home Manager
 
 Run one server for several machines, and point each machine's TUI at it. Binding
-beyond loopback requires a bearer token; keep it in a secret file (e.g. sops-nix),
-never in the Nix store.
+beyond loopback requires a bearer token, kept in a secret file (e.g. sops-nix) and
+never in the Nix store. On a trusted network you can instead set
+`allowUnauthenticated = true` (CLI: `--allow-unauthenticated`) and restrict access
+with your firewall; browser-origin requests are still rejected.
 
 ```nix
 # Server (Linux, systemd user service; enable lingering to run without a login).

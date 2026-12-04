@@ -36,7 +36,11 @@ def log_path(target: str) -> str:
 
 
 def make_server(
-    service: StudyService, host: str = "127.0.0.1", port: int = 8765, token: str | None = None
+    service: StudyService,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    token: str | None = None,
+    allow_unauthenticated: bool = False,
 ) -> ThreadingHTTPServer:
     if host == "localhost":
         host = "127.0.0.1"
@@ -44,9 +48,10 @@ def make_server(
         address = ipaddress.ip_address(host)
     except ValueError as exc:
         raise DrillError("API bind host must be an IP address or localhost") from exc
-    if not address.is_loopback and not token:
+    if not address.is_loopback and not token and not allow_unauthenticated:
         raise DrillError(
-            "Set ENGINEER_DRILL_API_TOKEN (or --token-env) before binding beyond loopback"
+            "Set ENGINEER_DRILL_API_TOKEN (or --token-env), or pass --allow-unauthenticated,"
+            " before binding beyond loopback"
         )
 
     class Handler(BaseHTTPRequestHandler):
@@ -225,9 +230,10 @@ class RunningServer:
         host: str = "127.0.0.1",
         port: int = 0,
         token: str | None = None,
+        allow_unauthenticated: bool = False,
     ):
         self.service = service
-        self.server = make_server(service, host, port, token)
+        self.server = make_server(service, host, port, token, allow_unauthenticated)
         host, port = self.server.server_address[:2]
         self.url = f"http://{'[' + host + ']' if ':' in host else host}:{port}"
         self.thread = threading.Thread(

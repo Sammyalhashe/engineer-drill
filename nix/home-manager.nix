@@ -21,7 +21,7 @@ let
   '';
   serverScript = pkgs.writeShellScript "engineer-drill-serve" ''
     ${exportToken serverCfg.tokenFile}
-    exec ${engineerDrill} serve --host ${lib.escapeShellArg serverCfg.host} --port ${toString serverCfg.port}
+    exec ${engineerDrill} serve --host ${lib.escapeShellArg serverCfg.host} --port ${toString serverCfg.port}${lib.optionalString serverCfg.allowUnauthenticated " --allow-unauthenticated"}
   '';
   tokenFileOption =
     description:
@@ -87,7 +87,7 @@ in
     host = lib.mkOption {
       type = lib.types.str;
       default = "127.0.0.1";
-      description = "Address to bind. Anything but loopback requires `tokenFile`.";
+      description = "Address to bind. Anything but loopback requires `tokenFile` or `allowUnauthenticated`.";
     };
     port = lib.mkOption {
       type = lib.types.port;
@@ -95,6 +95,14 @@ in
       description = "Port to listen on.";
     };
     tokenFile = tokenFileOption "File holding the bearer token clients must send, read at start.";
+    allowUnauthenticated = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Serve beyond loopback without a token. Anyone who can reach the port can
+        trigger agent calls and read history, so restrict it at the network level.
+      '';
+    };
   };
 
   config = lib.mkMerge [
@@ -124,8 +132,9 @@ in
               "::1"
               "localhost"
             ]
-            || serverCfg.tokenFile != null;
-          message = "services.engineer-drill-server.tokenFile is required when binding beyond loopback.";
+            || serverCfg.tokenFile != null
+            || serverCfg.allowUnauthenticated;
+          message = "services.engineer-drill-server needs tokenFile or allowUnauthenticated when binding beyond loopback.";
         }
       ];
 

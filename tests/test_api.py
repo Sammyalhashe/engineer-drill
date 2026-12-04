@@ -492,6 +492,25 @@ print(json.dumps(result))
                 missing.close()
                 good.close()
 
+    def test_explicit_unauthenticated_bind_serves_lan_hosts_but_not_browsers(self):
+        with RunningServer(self.service, "0.0.0.0", allow_unauthenticated=True) as server:
+            client = APIClient(server.url)
+            try:
+                self.assertEqual(client.metadata()["api_version"], 1)
+                status, response = self.raw(
+                    "GET", "/health", headers={"Host": "studybox:8765"}, server=server
+                )
+                self.assertEqual(status, 200, response)
+                status, _ = self.raw(
+                    "GET",
+                    "/health",
+                    headers={"Host": "studybox:8765", "Origin": "http://evil.example"},
+                    server=server,
+                )
+                self.assertEqual(status, 403)
+            finally:
+                client.close()
+
     def test_demo_reports_ungraded_instead_of_claiming_correctness(self):
         demo = Study(self.config, demo=True)
         try:

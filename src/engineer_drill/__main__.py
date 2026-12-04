@@ -63,6 +63,11 @@ def main(argv: list[str] | None = None) -> None:
         help="Server stderr log level (serve only; default: INFO)",
     )
     parser.add_argument(
+        "--allow-unauthenticated",
+        action="store_true",
+        help="Serve beyond loopback without a token; rely on your network to restrict access",
+    )
+    parser.add_argument(
         "--token-env",
         default="ENGINEER_DRILL_API_TOKEN",
         help="Environment variable holding the API bearer token",
@@ -159,7 +164,9 @@ def main(argv: list[str] | None = None) -> None:
             old_handlers[sig] = signal.signal(sig, stop)
         if args.command == "serve":
             with server_logging(args.log_level):
-                running = RunningServer(service, args.host, args.port, token)
+                running = RunningServer(
+                    service, args.host, args.port, token, args.allow_unauthenticated
+                )
                 try:
                     print(f"Engineer Drill API listening on {running.url}", flush=True)
                     LOGGER.info("server_started url=%s", running.url)
