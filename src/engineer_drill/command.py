@@ -25,6 +25,10 @@ class CommandRunner:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError:
+            # macOS reports EPERM when the group holds only unreaped zombies,
+            # e.g. on a second cancel after the first already killed it.
+            pass
 
     def cancel(self) -> None:
         self._cancelled.set()
