@@ -7,6 +7,7 @@ from .config import TOPICS, DrillError
 from .projects import GIT_LOCAL_TIMEOUT
 from .store import RATINGS, StalePresentation
 from .study import Study
+from .transcribe import decode_png, transcribe
 
 
 class ServiceError(DrillError):
@@ -118,6 +119,8 @@ class StudyService:
                     }
                 if parts[3] == "follow-ups":
                     return self.ask_follow_up(presentation, card, data)
+                if parts[3] == "transcribe":
+                    return self.transcribe(presentation, card, data)
                 if parts[3] == "reviews":
                     fields(data, {"rating", "answer"})
                     if data.get("rating") not in RATINGS:
@@ -277,6 +280,19 @@ class StudyService:
         except ValueError as exc:
             raise ServiceError(409, "review_conflict", str(exc)) from exc
         return {**result, "follow_ups": self.study.store.follow_ups(card["id"])}
+
+    def transcribe(self, presentation: dict, card: dict, data: dict) -> dict:
+        fields(data, {"image"})
+        if not self.study.config.transcribe_url:
+            raise ServiceError(
+                409, "transcribe_unconfigured", "No handwriting reader is configured"
+            )
+        try:
+            png = decode_png(data.get("image"))
+        except ValueError as exc:
+            raise ServiceError(400, "invalid_image", str(exc)) from exc
+        text = transcribe(self.study.config, png, card["question"])
+        return {"id": presentation["id"], "text": text}
 
     def ask_follow_up(self, presentation: dict, card: dict, data: dict) -> dict:
         fields(data, {"question"})

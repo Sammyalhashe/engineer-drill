@@ -61,6 +61,10 @@ class Config:
     project_probability: float = 0.5
     adaptive: bool = True
     max_context_chars: int = 28000
+    transcribe_url: str | None = None
+    transcribe_model: str = ""
+    transcribe_api_key: str = "sk-no-key-required"
+    transcribe_timeout: int = 60
     projects: list[Project] = field(default_factory=list)
     data_dir: Path = field(default_factory=lambda: xdg_path("data"))
     cache_dir: Path = field(default_factory=lambda: xdg_path("cache"))
@@ -116,6 +120,24 @@ def load_config(path: Path | None = None) -> Config:
         cfg.timeout = agent.get("timeout", cfg.timeout)
         if type(cfg.timeout) is not int or not 1 <= cfg.timeout <= 1800:
             raise DrillError("agent.timeout must be an integer from 1 to 1800 seconds")
+        transcribe = raw.get("transcribe", {})
+        cfg.transcribe_url = transcribe.get("url")
+        if cfg.transcribe_url is not None and not (
+            isinstance(cfg.transcribe_url, str)
+            and urlsplit(cfg.transcribe_url).scheme in ("http", "https")
+        ):
+            raise DrillError("transcribe.url must be an http(s) URL")
+        cfg.transcribe_model = transcribe.get("model", cfg.transcribe_model)
+        if cfg.transcribe_url and not (
+            isinstance(cfg.transcribe_model, str) and cfg.transcribe_model.strip()
+        ):
+            raise DrillError("transcribe.model is required with transcribe.url")
+        cfg.transcribe_api_key = transcribe.get("api_key", cfg.transcribe_api_key)
+        if not isinstance(cfg.transcribe_api_key, str):
+            raise DrillError("transcribe.api_key must be a string")
+        cfg.transcribe_timeout = transcribe.get("timeout", cfg.transcribe_timeout)
+        if type(cfg.transcribe_timeout) is not int or not 1 <= cfg.transcribe_timeout <= 600:
+            raise DrillError("transcribe.timeout must be an integer from 1 to 600 seconds")
         cfg.topics = tuple(
             _strings(study.get("topics", list(TOPICS)), "study.topics", nonempty=True)
         )

@@ -87,6 +87,9 @@ class ConfigTests(unittest.TestCase):
             '[agent.models]\nlocal=""',
             '[agent]\ndefault_model="venice"\n[agent.models]\nlocal="qwen4"',
             '[agent]\nmodel_args="--model"',
+            '[transcribe]\nurl="ftp://x"\nmodel="m"',
+            '[transcribe]\nurl="http://x/v1/chat/completions"',
+            '[transcribe]\nurl="http://x"\nmodel="m"\ntimeout=0',
         ):
             with self.subTest(contents=contents), tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / "config.toml"

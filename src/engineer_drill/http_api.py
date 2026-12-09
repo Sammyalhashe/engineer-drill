@@ -15,6 +15,7 @@ from .config import DrillError
 from .service import ServiceError, StudyService
 
 MAX_BODY = 128 * 1024
+MAX_IMAGE_BODY = 2 * 1024 * 1024
 LOGGER = logging.getLogger(__name__)
 
 
@@ -30,7 +31,7 @@ def log_path(target: str) -> str:
     if len(parts) in (3, 4) and parts[:2] == ["v1", "questions"]:
         if len(parts) == 3:
             return "/v1/questions/{id}"
-        if parts[3] in {"answers", "reveal", "reviews", "follow-ups"}:
+        if parts[3] in {"answers", "reveal", "reviews", "follow-ups", "transcribe"}:
             return "/v1/questions/{id}/" + parts[3]
     return "<unknown>"
 
@@ -172,8 +173,11 @@ def make_server(
                         ) from exc
                     if length < 0:
                         raise ServiceError(411, "length_required", "Content-Length is required")
-                    if length > MAX_BODY:
-                        raise ServiceError(413, "body_too_large", "Request body exceeds 128 KiB")
+                    limit = MAX_IMAGE_BODY if self.path.endswith("/transcribe") else MAX_BODY
+                    if length > limit:
+                        raise ServiceError(
+                            413, "body_too_large", f"Request body exceeds {limit // 1024} KiB"
+                        )
                     body = self.rfile.read(length)
                     if len(body) != length:
                         raise ServiceError(400, "invalid_request", "Incomplete request body")

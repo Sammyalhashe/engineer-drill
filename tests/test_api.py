@@ -1,5 +1,7 @@
+import base64
 import concurrent.futures
 import http.client
+import io
 import json
 import re
 import sys
@@ -16,6 +18,7 @@ from engineer_drill.deck import seed_cards
 from engineer_drill.http_api import MAX_BODY, RunningServer, make_server
 from engineer_drill.service import StudyService
 from engineer_drill.study import Study
+from engineer_drill.transcribe import PNG_MAGIC
 
 
 class APITests(unittest.TestCase):
@@ -196,6 +199,53 @@ class APITests(unittest.TestCase):
         with self.assertRaises(APIError) as caught:
             self.client.next_question(card_id=99999)
         self.assertEqual(caught.exception.status, 404)
+
+    def transcribe(self, image: str) -> dict:
+        question = self.client.next_question()
+        return self.client.request(
+            "POST", f"/v1/questions/{question['id']}/transcribe", {"image": image}
+        )
+
+    def test_transcribe_sends_the_png_to_the_vision_model(self):
+        self.config.transcribe_url = "http://llm.invalid/v1/chat/completions"
+        self.config.transcribe_model = "vision-model"
+        png = base64.b64encode(PNG_MAGIC + b"pixels").decode()
+        reply = io.BytesIO(
+            json.dumps({"choices": [{"message": {"content": " x = 1 \n"}}]}).encode()
+        )
+        with patch("urllib.request.urlopen", return_value=reply) as urlopen:
+            result = self.transcribe(png)
+        self.assertEqual(result["text"], "x = 1")
+        sent = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(sent["model"], "vision-model")
+        content = sent["messages"][0]["content"]
+        self.assertIn(self.card["question"][:40], content[0]["text"])
+        self.assertEqual(content[1]["image_url"]["url"], "data:image/png;base64," + png)
+
+    def test_transcribe_rejects_bad_images_and_missing_config(self):
+        with self.assertRaises(APIError) as caught:
+            self.transcribe(base64.b64encode(PNG_MAGIC).decode())
+        self.assertEqual(caught.exception.code, "transcribe_unconfigured")
+        self.config.transcribe_url = "http://llm.invalid/v1/chat/completions"
+        self.config.transcribe_model = "vision-model"
+        for image in ("not base64!", base64.b64encode(b"GIF89a").decode(), 7):
+            with self.assertRaises(APIError) as caught:
+                self.transcribe(image)
+            self.assertEqual(caught.exception.status, 400)
+
+    def test_only_transcribe_accepts_large_bodies(self):
+        self.config.transcribe_url = "http://llm.invalid/v1/chat/completions"
+        self.config.transcribe_model = "vision-model"
+        big = base64.b64encode(PNG_MAGIC + b"0" * 300_000).decode()
+        reply = io.BytesIO(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+        with patch("urllib.request.urlopen", return_value=reply):
+            self.assertEqual(self.transcribe(big)["text"], "ok")
+        question = self.client.next_question()
+        with self.assertRaises(APIError) as caught:
+            self.client.request(
+                "POST", f"/v1/questions/{question['id']}/answers", {"answer": "x" * 300_000}
+            )
+        self.assertEqual(caught.exception.status, 413)
 
     def test_unknown_exclusion_does_not_block_a_new_question(self):
         question = self.client.next_question(exclude="presentation-from-another-database")
