@@ -61,6 +61,15 @@ class Agent:
     def __init__(self, config: Config, runner: CommandRunner | None = None):
         self.config = config
         self.runner = runner or CommandRunner()
+        # Model identifier for the current request; set by the service under its lock.
+        self.model: str | None = None
+
+    def argv(self) -> list[str]:
+        if self.model is None:
+            return self.config.command
+        return self.config.command + [
+            arg.replace("{model}", self.model) for arg in self.config.model_args
+        ]
 
     def request(self, instructions: str, data: dict) -> dict:
         prompt = (
@@ -73,7 +82,7 @@ class Agent:
             # A command adapter inherits the user's auth/env, but runs in a neutral cwd.
             with tempfile.TemporaryDirectory(prefix="engineer-drill-agent-") as cwd:
                 result = self.runner.run(
-                    self.config.command,
+                    self.argv(),
                     input=prompt,
                     cwd=Path(cwd),
                     timeout=self.config.timeout,

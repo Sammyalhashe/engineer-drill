@@ -8,6 +8,7 @@ let
   cfg = config.programs.engineer-drill;
   serverCfg = config.services.engineer-drill-server;
   toml = pkgs.formats.toml { };
+  configFile = toml.generate "engineer-drill-config.toml" cfg.settings;
   engineerDrill = lib.getExe' cfg.package "engineer-drill";
   exportToken =
     tokenFile:
@@ -115,7 +116,7 @@ in
 
     (lib.mkIf (cfg.enable || serverCfg.enable) {
       xdg.configFile."engineer-drill/config.toml" = lib.mkIf (cfg.settings != { }) {
-        source = toml.generate "engineer-drill-config.toml" cfg.settings;
+        source = configFile;
       };
     })
 
@@ -140,6 +141,8 @@ in
 
       systemd.user.services.engineer-drill-server = {
         Unit.Description = "Engineer Drill HTTP API";
+        # Restart on config changes; the server reads config.toml only at startup.
+        Unit.X-Restart-Triggers = lib.optional (cfg.settings != { }) configFile;
         Service = {
           ExecStart = "${serverScript}";
           # The agent command (e.g. claude) is resolved from the user's profile.

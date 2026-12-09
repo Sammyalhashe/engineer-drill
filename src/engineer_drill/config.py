@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -50,6 +51,10 @@ class Project:
 @dataclass
 class Config:
     command: list[str] = field(default_factory=lambda: DEFAULT_COMMAND.copy())
+    # Named models (e.g. local, venice) a client may pick; model_args carries the choice.
+    models: dict[str, str] = field(default_factory=dict)
+    default_model: str | None = None
+    model_args: list[str] = field(default_factory=lambda: ["--model", "{model}"])
     timeout: int = 180
     git_timeout: int = 900
     topics: tuple[str, ...] = TOPICS
@@ -92,6 +97,22 @@ def load_config(path: Path | None = None) -> Config:
             raise DrillError("agent.command must be an argv array with a nonempty executable")
         # Empty arguments are meaningful, e.g. Claude's --tools "" disables tools.
         cfg.command = command
+        models = agent.get("models", {})
+        if not isinstance(models, dict) or not all(
+            isinstance(name, str)
+            and re.fullmatch(r"[a-z0-9-]{1,32}", name)
+            and isinstance(model, str)
+            and model.strip()
+            for name, model in models.items()
+        ):
+            raise DrillError(
+                "agent.models must map short lowercase names to nonempty model identifiers"
+            )
+        cfg.models = models
+        cfg.model_args = _strings(agent.get("model_args", cfg.model_args), "agent.model_args")
+        cfg.default_model = agent.get("default_model", next(iter(models), None))
+        if cfg.default_model is not None and cfg.default_model not in models:
+            raise DrillError("agent.default_model must be one of agent.models")
         cfg.timeout = agent.get("timeout", cfg.timeout)
         if type(cfg.timeout) is not int or not 1 <= cfg.timeout <= 1800:
             raise DrillError("agent.timeout must be an integer from 1 to 1800 seconds")

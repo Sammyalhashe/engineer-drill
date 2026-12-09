@@ -339,6 +339,13 @@ project snippets. You do not need to grant an agent write access to your checkou
 The CLI's user-level configuration and hooks may still apply.
 
 There is no hard-coded service, model name, or API key in the backend.
+
+To let clients choose between models, name them under `[agent.models]`. Each request
+may send `"model": "<name>"` (questions, answers and follow-ups); `GET /v1/settings` lists
+`models` and `default_model` (`agent.default_model`, else the first). The chosen identifier
+is appended to `agent.command` through `agent.model_args` (default `["--model", "{model}"]`).
+An unknown name is rejected with 400 `invalid_model`. Without `[agent.models]` the command
+is unchanged.
 Install and authenticate Claude Code as usual, or substitute
 an adapter:
 

@@ -4,6 +4,11 @@
 # The application supplies the response schema in each prompt.
 command = ["claude", "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--no-session-persistence"]
 timeout = 180
+# Optional: named models a client can pick per request (TUI Model select, API "model").
+# model_args is appended to command, with {model} replaced by the chosen identifier.
+# [agent.models]
+# local = "qwen4"
+# cloud = "deepseek-v4-pro"
 
 [git]
 # Clone/fetch timeout in seconds (1–7200), independent of the agent timeout.

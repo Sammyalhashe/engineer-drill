@@ -15,6 +15,10 @@ class APIError(DrillError):
         self.status, self.code = status, code
 
 
+def with_model(data: dict, model: str | None) -> dict:
+    return data if model is None else {**data, "model": model}
+
+
 class APIClient:
     def __init__(self, base_url: str, token: str | None = None, timeout: int = 1200):
         parsed = urlsplit(base_url)
@@ -119,23 +123,26 @@ class APIClient:
         self.timeout = timeout
         return result
 
-    def next_question(self, mode="mixed", topic="all", project="all", exclude=None) -> dict:
-        return self.request(
-            "POST",
-            "/v1/questions",
-            {"mode": mode, "topic": topic, "project": project, "exclude": exclude},
-        )
+    def next_question(
+        self, mode="mixed", topic="all", project="all", exclude=None, model=None
+    ) -> dict:
+        data = {"mode": mode, "topic": topic, "project": project, "exclude": exclude}
+        return self.request("POST", "/v1/questions", with_model(data, model))
 
     def reveal(self, question_id: str, answer: str | None = None) -> dict:
         data = {} if answer is None else {"answer": answer}
         return self.request("POST", f"/v1/questions/{question_id}/reveal", data)
 
-    def assess(self, question_id: str, answer: str) -> dict:
-        return self.request("POST", f"/v1/questions/{question_id}/answers", {"answer": answer})
-
-    def ask_follow_up(self, question_id: str, question: str) -> dict:
+    def assess(self, question_id: str, answer: str, model: str | None = None) -> dict:
         return self.request(
-            "POST", f"/v1/questions/{question_id}/follow-ups", {"question": question}
+            "POST", f"/v1/questions/{question_id}/answers", with_model({"answer": answer}, model)
+        )
+
+    def ask_follow_up(self, question_id: str, question: str, model: str | None = None) -> dict:
+        return self.request(
+            "POST",
+            f"/v1/questions/{question_id}/follow-ups",
+            with_model({"question": question}, model),
         )
 
     def rate(self, question_id: str, rating: str, answer: str) -> dict:

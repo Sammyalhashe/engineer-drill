@@ -584,6 +584,45 @@ print(json.dumps(result))
         finally:
             demo.store.close()
 
+    def test_requests_pick_a_configured_model(self):
+        self.config.models = {"local": "qwen4", "venice": "deepseek-v4-pro"}
+        self.config.default_model = "local"
+        settings = self.client.metadata()
+        self.assertEqual(settings["models"], ["local", "venice"])
+        self.assertEqual(settings["default_model"], "local")
+        question = self.client.next_question()
+        seen = []
+        review = {
+            "verdict": "correct",
+            "feedback": "Good.",
+            "suggested_rating": "good",
+            "follow_up": "Why?",
+        }
+
+        def assess(card, answer):
+            seen.append(self.study.agent.argv())
+            return review
+
+        with patch.object(self.study.agent, "assess", side_effect=assess):
+            self.client.assess(question["id"], "First.", model="venice")
+            self.client.assess(question["id"], "Second.")
+        self.assertEqual(seen[0][-2:], ["--model", "deepseek-v4-pro"])
+        self.assertEqual(seen[1][-2:], ["--model", "qwen4"])
+        self.assertIsNone(self.study.agent.model)
+
+        with patch.object(self.study.agent, "assess") as assess:
+            with self.assertRaises(APIError) as error:
+                self.client.assess(question["id"], "Third.", model="gpt")
+            self.assertEqual(error.exception.status, 400)
+            assess.assert_not_called()
+
+    def test_no_configured_models_leaves_the_command_unchanged(self):
+        self.assertEqual(self.client.metadata()["models"], [])
+        self.assertEqual(self.study.agent.argv(), self.config.command)
+        with self.assertRaises(APIError) as error:
+            self.client.next_question(model="venice")
+        self.assertEqual(error.exception.status, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

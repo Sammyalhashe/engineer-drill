@@ -206,6 +206,15 @@ class DrillApp(App):
                 id="project",
                 prompt="Project",
             )
+            models = self.settings.get("models", [])
+            if models:
+                yield Select(
+                    [(name, name) for name in models],
+                    value=self.settings.get("default_model") or models[0],
+                    allow_blank=False,
+                    id="model",
+                    prompt="Model",
+                )
         with VerticalScroll(id="session"):
             yield Static("Ready", id="status", markup=False)
             yield Markdown("", id="question")
@@ -244,6 +253,8 @@ class DrillApp(App):
     def _controls(self) -> None:
         for selector in ("mode", "topic", "project"):
             self.query_one(f"#{selector}", Select).disabled = self.busy
+        for select in self.query("#model").results(Select):
+            select.disabled = self.busy
         self.query_one("#answer", TextArea).disabled = self.busy or self.rated
         for button in ("assess", "reveal", "hint"):
             self.query_one(f"#{button}", Button).disabled = (
@@ -257,6 +268,10 @@ class DrillApp(App):
         self.query_one("#follow-up-row").display = self.revealed
         self.query_one("#follow-up", Input).disabled = self.busy
         self.query_one("#ask", Button).disabled = self.busy
+
+    def _model(self) -> str | None:
+        selects = list(self.query("#model").results(Select))
+        return str(selects[0].value) if selects else None
 
     def _status(self, message: str = "") -> None:
         prefix = "OFFLINE DEMO · " if self.settings["demo"] else ""
@@ -311,7 +326,9 @@ class DrillApp(App):
     @work(group="study")
     async def load_next(self, mode: str, topic: str, project: str, exclude: str | None) -> None:
         try:
-            card = await asyncio.to_thread(self.client.next_question, mode, topic, project, exclude)
+            card = await asyncio.to_thread(
+                self.client.next_question, mode, topic, project, exclude, self._model()
+            )
             self.card = card
             self.revealed = self.rated = False
             self.hints_shown = 0
@@ -396,7 +413,9 @@ class DrillApp(App):
     @work(group="study")
     async def ask_follow_up(self, question: str) -> None:
         try:
-            result = await asyncio.to_thread(self.client.ask_follow_up, self.card["id"], question)
+            result = await asyncio.to_thread(
+                self.client.ask_follow_up, self.card["id"], question, self._model()
+            )
             self.follow_ups = result["follow_ups"]
             self.query_one("#follow-up", Input).clear()
             self._show_feedback()
@@ -442,7 +461,9 @@ class DrillApp(App):
     @work(group="study")
     async def assess_answer(self, answer: str) -> None:
         try:
-            review = await asyncio.to_thread(self.client.assess, self.card["id"], answer)
+            review = await asyncio.to_thread(
+                self.client.assess, self.card["id"], answer, self._model()
+            )
             self.model_answer = review["model_answer"]
             self.follow_ups = review.get("follow_ups", [])
             self.assessed_answer = answer.strip()

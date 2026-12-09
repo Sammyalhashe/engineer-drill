@@ -54,6 +54,15 @@ class ConfigTests(unittest.TestCase):
             index = config.command.index("--tools")
             self.assertEqual(config.command[index + 1], "")
 
+    def test_named_models_default_to_the_first_and_keep_the_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "config.toml"
+            path.write_text('[agent.models]\nlocal = "qwen4"\nvenice = "deepseek-v4-pro"\n')
+            config = load_config(path)
+            self.assertEqual(config.models, {"local": "qwen4", "venice": "deepseek-v4-pro"})
+            self.assertEqual(config.default_model, "local")
+            self.assertEqual(config.command[0], "claude")
+
     def test_shipped_example_is_valid(self):
         config = load_config(Path(__file__).resolve().parents[1] / "config.example.toml")
         self.assertEqual(config.command[0], "claude")
@@ -73,6 +82,10 @@ class ConfigTests(unittest.TestCase):
             '[[projects]]\nname="a"\npath="x"\n[[projects]]\nname="a"\npath="y"',
             'projects="nope"',
             '[agent]\ncommand="echo"',
+            '[agent.models]\nLocal="qwen4"',
+            '[agent.models]\nlocal=""',
+            '[agent]\ndefault_model="venice"\n[agent.models]\nlocal="qwen4"',
+            '[agent]\nmodel_args="--model"',
         ):
             with self.subTest(contents=contents), tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / "config.toml"

@@ -68,6 +68,8 @@ class StudyService:
             "adaptive": cfg.adaptive,
             "topics": topics,
             "projects": [p.name for p in cfg.projects],
+            "models": list(cfg.models),
+            "default_model": cfg.default_model,
             "request_timeout": cfg.timeout + cfg.git_timeout + 2 * GIT_LOCAL_TIMEOUT + 30,
         }
 
@@ -79,6 +81,8 @@ class StudyService:
         if not self.lock.acquire(blocking=False):
             raise ServiceError(503, "busy", "Another study operation is running; retry shortly")
         try:
+            data = dict(data)
+            self.study.agent.model = self._model(data.pop("model", None))
             if method == "GET" and path == "/v1/stats":
                 return self.study.store.stats()
             if method == "POST" and path == "/v1/questions":
@@ -129,7 +133,17 @@ class StudyService:
                         raise ServiceError(409, "review_conflict", str(exc)) from exc
             raise ServiceError(404, "not_found", "Unknown endpoint")
         finally:
+            self.study.agent.model = None
             self.lock.release()
+
+    def _model(self, name: object) -> str | None:
+        models = self.study.config.models
+        name = self.study.config.default_model if name is None else name
+        if name is None:
+            return None
+        if not isinstance(name, str) or name not in models:
+            raise ServiceError(400, "invalid_model", "model must be one of: " + ", ".join(models))
+        return models[name]
 
     def _presentation(self, presentation_id: str) -> dict:
         try:
