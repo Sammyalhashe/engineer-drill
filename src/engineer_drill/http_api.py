@@ -24,7 +24,7 @@ def log_path(target: str) -> str:
         path = urlsplit(target).path.rstrip("/") or "/"
     except ValueError:
         return "<invalid>"
-    if path in {"/health", "/v1/settings", "/v1/stats", "/v1/questions"}:
+    if path in {"/health", "/v1/settings", "/v1/stats", "/v1/history", "/v1/questions"}:
         return path
     parts = path.strip("/").split("/")
     if len(parts) in (3, 4) and parts[:2] == ["v1", "questions"]:

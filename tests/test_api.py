@@ -162,6 +162,41 @@ class APITests(unittest.TestCase):
         self.assertEqual(rated["rating"], "good")
         self.assertEqual(self.client.stats()["reviews"], 1)
 
+    def test_history_lists_in_progress_and_finished_and_resumes_attempts(self):
+        opened = self.client.next_question()
+        history = self.client.history()
+        self.assertEqual([i["id"] for i in history["in_progress"]], [opened["id"]])
+        self.assertEqual(history["finished"], [])
+        self.assertNotIn("attempt", self.client.question(opened["id"]))
+
+        self.client.reveal(opened["id"], "my draft")
+        self.assertEqual(self.client.question(opened["id"])["attempt"]["answer"], "my draft")
+        self.assertEqual(len(self.client.history()["in_progress"]), 1)
+
+        self.client.rate(opened["id"], "good", "my draft")
+        history = self.client.history()
+        self.assertEqual(history["in_progress"], [])
+        self.assertEqual(history["finished"][0]["rating"], "good")
+        attempt = self.client.question(opened["id"])["attempt"]
+        self.assertEqual(attempt["rating"], "good")
+        self.assertEqual(attempt["model_answer"], self.card["answer"])
+
+    def test_history_keeps_the_newest_presentation_per_card_and_drops_stale_ones(self):
+        first = self.client.next_question()
+        second = self.client.next_question()
+        self.assertEqual([i["id"] for i in self.client.history()["in_progress"]], [second["id"]])
+        self.client.reveal(second["id"], "x")
+        self.client.rate(second["id"], "good", "x")
+        self.assertEqual(self.client.history()["in_progress"], [])
+        self.assertNotEqual(first["id"], second["id"])
+
+    def test_practice_again_presents_the_requested_card(self):
+        question = self.client.next_question(card_id=self.card["id"])
+        self.assertEqual(question["card_id"], self.card["id"])
+        with self.assertRaises(APIError) as caught:
+            self.client.next_question(card_id=99999)
+        self.assertEqual(caught.exception.status, 404)
+
     def test_unknown_exclusion_does_not_block_a_new_question(self):
         question = self.client.next_question(exclude="presentation-from-another-database")
         self.assertEqual(question["card_id"], self.card["id"])
@@ -308,9 +343,9 @@ print(json.dumps(result))
             with RunningServer(StudyService(reopened)) as server:
                 client = APIClient(server.url)
                 try:
-                    self.assertEqual(
-                        client.request("GET", "/v1/questions/" + question["id"]), question
-                    )
+                    resumed = client.question(question["id"])
+                    self.assertEqual(resumed.pop("attempt")["answer"], "A saved answer.")
+                    self.assertEqual(resumed, question)
                     self.assertEqual(client.rate(question["id"], "good", "A saved answer."), first)
                     self.assertEqual(client.stats()["reviews"], 1)
                 finally:

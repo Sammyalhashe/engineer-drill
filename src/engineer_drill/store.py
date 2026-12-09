@@ -192,6 +192,36 @@ class Store:
             raise KeyError(presentation_id)
         return dict(row)
 
+    def history(self, limit: int = 30) -> dict:
+        # Newest presentation per card. A presentation rated on a card that has
+        # since been reviewed again can no longer be rated, so it is not in progress.
+        def listing(condition: str) -> list[dict]:
+            rows = self.db.execute(
+                "SELECT * FROM (SELECT p.id, p.card_id, p.created, p.revealed, p.rating, p.due,"
+                " c.topic, c.payload, ROW_NUMBER() OVER ("
+                "  PARTITION BY p.card_id ORDER BY p.created DESC) AS recency"
+                " FROM presentations p JOIN cards c ON c.id = p.card_id"
+                f" WHERE {condition}) WHERE recency = 1 ORDER BY created DESC LIMIT ?",
+                (limit,),
+            )
+            return [
+                {
+                    "id": r["id"],
+                    "card_id": r["card_id"],
+                    "topic": r["topic"],
+                    "question": json.loads(r["payload"])["question"][:200],
+                    "opened": r["created"],
+                    "revealed": bool(r["revealed"]),
+                    **({"rating": r["rating"], "due": r["due"]} if r["rating"] else {}),
+                }
+                for r in rows
+            ]
+
+        return {
+            "in_progress": listing("p.rating IS NULL AND p.card_reviews = c.reviews"),
+            "finished": listing("p.rating IS NOT NULL"),
+        }
+
     def save_submission(self, presentation_id: str, answer: str, feedback: str = "") -> None:
         with self.db:
             self.db.execute(

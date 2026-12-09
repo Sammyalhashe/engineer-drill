@@ -124,9 +124,11 @@ class APIClient:
         return result
 
     def next_question(
-        self, mode="mixed", topic="all", project="all", exclude=None, model=None
+        self, mode="mixed", topic="all", project="all", exclude=None, model=None, card_id=None
     ) -> dict:
         data = {"mode": mode, "topic": topic, "project": project, "exclude": exclude}
+        if card_id is not None:
+            data["card_id"] = card_id
         return self.request("POST", "/v1/questions", with_model(data, model))
 
     def reveal(self, question_id: str, answer: str | None = None) -> dict:
@@ -149,6 +151,12 @@ class APIClient:
         return self.request(
             "POST", f"/v1/questions/{question_id}/reviews", {"rating": rating, "answer": answer}
         )
+
+    def history(self) -> dict:
+        return self.request("GET", "/v1/history")
+
+    def question(self, question_id: str) -> dict:
+        return self.request("GET", f"/v1/questions/{question_id}")
 
     def stats(self) -> dict:
         return self.request("GET", "/v1/stats")

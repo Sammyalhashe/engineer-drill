@@ -8,11 +8,12 @@ from datetime import datetime
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
     Button,
     Collapsible,
+    DataTable,
     Footer,
     Header,
     Input,
@@ -114,6 +115,43 @@ class StatsScreen(ModalScreen):
         self.dismiss()
 
 
+class HistoryScreen(ModalScreen):
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, history: dict):
+        super().__init__()
+        self.history = history
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="history-dialog"):
+            with Horizontal(id="history-tables"):
+                for key, title in (("in_progress", "In progress"), ("finished", "Finished")):
+                    with Vertical(classes="history-column"):
+                        yield Label(f"{title} ({len(self.history[key])})")
+                        yield DataTable(id=key, cursor_type="row", zebra_stripes=True)
+            yield Label("Enter opens a question · Escape closes", id="history-hint")
+
+    def on_mount(self) -> None:
+        for key in ("in_progress", "finished"):
+            table = self.query_one(f"#{key}", DataTable)
+            table.add_columns(
+                *(("Topic", "Question") if key == "in_progress" else ("Topic", "Rated", "Question"))
+            )
+            for item in self.history[key]:
+                question = " ".join(item["question"].split())[:60]
+                cells = (item["topic"], question)
+                if key == "finished":
+                    cells = (item["topic"], item["rating"], question)
+                table.add_row(*cells, key=item["id"])
+        self.query_one("#in_progress", DataTable).focus()
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
+        self.dismiss(event.row_key.value)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
 class DrillApp(App):
     TITLE = "Engineer Drill"
     SUB_TITLE = "Understand the code. Explain the tradeoffs."
@@ -133,7 +171,11 @@ class DrillApp(App):
     #follow-up-row { height: auto; margin-top: 1; }
     #follow-up { width: 1fr; margin-right: 1; }
     #stats-dialog { width: 75%; height: 75%; border: round $accent; padding: 1 3; background: $surface; }
-    StatsScreen { align: center middle; background: $background 70%; }
+    StatsScreen, HistoryScreen { align: center middle; background: $background 70%; }
+    #history-dialog { width: 90%; height: 80%; border: round $accent; padding: 1 2; background: $surface; }
+    #history-tables { height: 1fr; }
+    .history-column { width: 1fr; margin-right: 1; }
+    .history-column DataTable { height: 1fr; }
     #sources { margin: 1 0; }
     """
     BINDINGS = [
@@ -146,6 +188,7 @@ class DrillApp(App):
         Binding("alt+3", "rate('good')", "Good", show=False, priority=True),
         Binding("alt+4", "rate('easy')", "Easy", show=False, priority=True),
         Binding("ctrl+s", "stats", "Progress", priority=True),
+        Binding("ctrl+o", "history", "History", priority=True),
         Binding("ctrl+q", "quit", "Quit", priority=True),
     ]
 
@@ -180,6 +223,7 @@ class DrillApp(App):
         self.model_answer = ""
         self.follow_ups: list[dict] = []
         self.completed = 0
+        self.finished_view = False
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -231,6 +275,8 @@ class DrillApp(App):
                 yield Button("Reveal", id="reveal")
                 yield Button("Hint", id="hint")
                 yield Button("Next / skip", id="next")
+                yield Button("History", id="history")
+                yield Button("Practice again", id="practice")
             yield Markdown("", id="feedback")
             yield Label("How well could you explain it?  Alt+1–4", id="rating-label")
             with Horizontal(id="ratings"):
@@ -247,6 +293,7 @@ class DrillApp(App):
 
     def on_mount(self) -> None:
         self.query_one("#sources").display = False
+        self.query_one("#practice").display = False
         self._controls()
         self.action_next_card()
 
@@ -261,6 +308,9 @@ class DrillApp(App):
                 self.busy or self.card is None or self.rated
             )
         self.query_one("#next", Button).disabled = self.busy
+        self.query_one("#history", Button).disabled = self.busy
+        self.query_one("#practice", Button).disabled = self.busy
+        self.query_one("#practice").display = self.finished_view
         self.query_one("#ratings").display = self.revealed
         self.query_one("#rating-label").display = self.revealed
         for rating in RATINGS:
@@ -324,43 +374,112 @@ class DrillApp(App):
         )
 
     @work(group="study")
-    async def load_next(self, mode: str, topic: str, project: str, exclude: str | None) -> None:
+    async def load_next(
+        self, mode: str, topic: str, project: str, exclude: str | None, card_id: int | None = None
+    ) -> None:
         try:
             card = await asyncio.to_thread(
-                self.client.next_question, mode, topic, project, exclude, self._model()
+                self.client.next_question, mode, topic, project, exclude, self._model(), card_id
             )
-            self.card = card
-            self.revealed = self.rated = False
-            self.hints_shown = 0
-            self.review_feedback = ""
-            self.assessed_answer = None
-            self.model_answer = ""
-            self.follow_ups = []
-            self.query_one("#follow-up", Input).clear()
-            self.query_one("#answer", TextArea).clear()
-            self.query_one("#feedback", Markdown).update("")
-            self._render_question()
-            context = card.get("context")
-            sources = self.query_one("#sources", Collapsible)
-            sources.display = bool(context)
-            sources.collapsed = True
-            if context:
-                self.query_one("#source-text", Markdown).update(
-                    f"Snapshot: `{context['revision']}`\n\n"
-                    + "\n\n".join(self._source_excerpt(e) for e in context["excerpts"])
-                )
-            self._status(
-                "Read the source excerpts when answering a project question"
-                if context
-                else "Think it through, then explain why"
-            )
-            self.query_one("#session", VerticalScroll).scroll_home(animate=False)
+            self._show_question(card)
         except DrillError as exc:
             self._status(str(exc))
         finally:
             self.busy = False
             self._controls()
             self.query_one("#answer", TextArea).focus(scroll_visible=False)
+
+    def _show_question(self, card: dict) -> None:
+        self.card = card
+        self.revealed = self.rated = self.finished_view = False
+        self.hints_shown = 0
+        self.review_feedback = ""
+        self.assessed_answer = None
+        self.model_answer = ""
+        self.follow_ups = []
+        self.query_one("#follow-up", Input).clear()
+        self.query_one("#answer", TextArea).clear()
+        self.query_one("#feedback", Markdown).update("")
+        self._render_question()
+        context = card.get("context")
+        sources = self.query_one("#sources", Collapsible)
+        sources.display = bool(context)
+        sources.collapsed = True
+        if context:
+            self.query_one("#source-text", Markdown).update(
+                f"Snapshot: `{context['revision']}`\n\n"
+                + "\n\n".join(self._source_excerpt(e) for e in context["excerpts"])
+            )
+        self._status(
+            "Read the source excerpts when answering a project question"
+            if context
+            else "Think it through, then explain why"
+        )
+        if "attempt" in card:
+            self._restore_attempt(card["attempt"])
+        self.query_one("#session", VerticalScroll).scroll_home(animate=False)
+
+    def _restore_attempt(self, attempt: dict) -> None:
+        self.query_one("#answer", TextArea).load_text(attempt["answer"])
+        self.assessed_answer = attempt["answer"].strip()
+        self.model_answer = attempt["model_answer"]
+        self.follow_ups = attempt["follow_ups"]
+        grade = attempt["grade"] or {}
+        self.review_feedback = (
+            self._format_review(grade)
+            if "verdict" in grade
+            else (f"## Feedback\n\n{grade['feedback']}" if grade.get("feedback") else "")
+        )
+        self.rated = self.finished_view = attempt["rating"] is not None
+        self._show_feedback()
+        self._status(
+            f"Finished · rated {attempt['rating']} · Practice again to redo it"
+            if self.rated
+            else "Pick up where you left off, then rate"
+        )
+
+    def action_history(self) -> None:
+        if not self.busy:
+            self.busy = True
+            self._controls()
+            self.load_history()
+
+    @work(group="study")
+    async def load_history(self) -> None:
+        try:
+            history = await asyncio.to_thread(self.client.history)
+            self.push_screen(HistoryScreen(history), self._open_history_item)
+        except DrillError as exc:
+            self._status(str(exc))
+        finally:
+            self.busy = False
+            self._controls()
+
+    def _open_history_item(self, presentation_id: str | None) -> None:
+        if presentation_id is None or self.busy:
+            return
+        self.busy = True
+        self._controls()
+        self._status("Opening…")
+        self.open_presentation(presentation_id)
+
+    @work(group="study")
+    async def open_presentation(self, presentation_id: str) -> None:
+        try:
+            self._show_question(await asyncio.to_thread(self.client.question, presentation_id))
+        except DrillError as exc:
+            self._status(str(exc))
+        finally:
+            self.busy = False
+            self._controls()
+
+    def action_practice(self) -> None:
+        if self.busy or not self.card or not self.finished_view:
+            return
+        self.busy = True
+        self._controls()
+        self._status("Preparing the question again…")
+        self.load_next("mixed", "all", "all", None, self.card["card_id"])
 
     def action_hint(self) -> None:
         if self.busy or not self.card or self.rated:
@@ -458,6 +577,22 @@ class DrillApp(App):
         self._status("Reviewing your reasoning…")
         self.assess_answer(answer)
 
+    @staticmethod
+    def _format_review(review: dict) -> str:
+        return (
+            f"## Feedback\n\n**Assessment:** {review['verdict']}\n\n{review['feedback']}"
+            + (
+                f"\n\n**Suggested rating:** {review['suggested_rating']}"
+                if review.get("suggested_rating")
+                else ""
+            )
+            + (
+                f"\n\n**Think one step further:** {review['follow_up']}"
+                if review.get("follow_up")
+                else ""
+            )
+        )
+
     @work(group="study")
     async def assess_answer(self, answer: str) -> None:
         try:
@@ -467,19 +602,7 @@ class DrillApp(App):
             self.model_answer = review["model_answer"]
             self.follow_ups = review.get("follow_ups", [])
             self.assessed_answer = answer.strip()
-            self.review_feedback = (
-                f"## Feedback\n\n**Assessment:** {review['verdict']}\n\n{review['feedback']}"
-                + (
-                    f"\n\n**Suggested rating:** {review['suggested_rating']}"
-                    if review["suggested_rating"]
-                    else ""
-                )
-                + (
-                    f"\n\n**Think one step further:** {review['follow_up']}"
-                    if review["follow_up"]
-                    else ""
-                )
-            )
+            self.review_feedback = self._format_review(review)
             self._show_feedback()
             self._status("Feedback is advisory; choose your own rating below")
         except DrillError as exc:
@@ -545,5 +668,5 @@ class DrillApp(App):
             self.action_rate(button_id.removeprefix("rate-"))
         elif button_id == "ask":
             self.action_follow_up()
-        elif button_id in ("next", "assess", "reveal", "hint"):
+        elif button_id in ("next", "assess", "reveal", "hint", "history", "practice"):
             getattr(self, f"action_{'next_card' if button_id == 'next' else button_id}")()

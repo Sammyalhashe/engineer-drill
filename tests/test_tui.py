@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from textual.widgets import Button, Input, Markdown, Select, Static, TextArea
+from textual.widgets import Button, DataTable, Input, Markdown, Select, Static, TextArea
 
-from engineer_drill.app import DrillApp
+from engineer_drill.app import DrillApp, HistoryScreen
 from engineer_drill.client import APIClient, APIError
 from engineer_drill.config import Config, DrillError
 from engineer_drill.deck import seed_cards
@@ -185,6 +185,57 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(app.screen.query_one("#progress-report"), Markdown)
                     await pilot.press("escape")
                     self.assertIsNotNone(app.card)
+            finally:
+                study.store.close()
+
+    async def test_history_resumes_in_progress_and_reviews_finished(self):
+        with tempfile.TemporaryDirectory() as temp:
+            study = Study(Config(data_dir=Path(temp)), demo=True)
+            try:
+                app = DrillApp(study)
+                async with app.run_test(size=(120, 45)) as pilot:
+                    await self.wait_ready(app)
+                    finished_id = app.card["id"]
+                    app.query_one("#answer", TextArea).load_text("Finished attempt.")
+                    app.action_reveal()
+                    await self.wait_ready(app)
+                    app.action_rate("good")
+                    await self.wait_ready(app)
+                    app.action_next_card()
+                    await self.wait_ready(app)
+                    open_id = app.card["id"]
+                    app.query_one("#answer", TextArea).load_text("Half done.")
+                    app.action_reveal()
+                    await self.wait_ready(app)
+
+                    app.action_history()
+                    await self.wait_ready(app)
+                    await pilot.pause()
+                    self.assertIsInstance(app.screen, HistoryScreen)
+                    self.assertEqual(app.screen.query_one("#in_progress", DataTable).row_count, 1)
+                    self.assertEqual(app.screen.query_one("#finished", DataTable).row_count, 1)
+                    await pilot.press("escape")
+                    await pilot.pause()
+
+                    app._open_history_item(finished_id)
+                    await self.wait_ready(app)
+                    self.assertEqual(app.card["id"], finished_id)
+                    self.assertEqual(app.query_one("#answer", TextArea).text, "Finished attempt.")
+                    self.assertTrue(app.rated)
+                    self.assertTrue(app.query_one("#practice").display)
+                    self.assertEqual(study.store.stats()["reviews"], 1)
+
+                    app.action_practice()
+                    await self.wait_ready(app)
+                    self.assertNotEqual(app.card["id"], finished_id)
+                    self.assertFalse(app.rated)
+                    self.assertFalse(app.query_one("#practice").display)
+
+                    app._open_history_item(open_id)
+                    await self.wait_ready(app)
+                    self.assertEqual(app.query_one("#answer", TextArea).text, "Half done.")
+                    self.assertTrue(app.revealed)
+                    self.assertFalse(app.rated)
             finally:
                 study.store.close()
 

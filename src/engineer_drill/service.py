@@ -85,6 +85,8 @@ class StudyService:
             self.study.agent.model = self._model(data.pop("model", None))
             if method == "GET" and path == "/v1/stats":
                 return self.study.store.stats()
+            if method == "GET" and path == "/v1/history":
+                return self.study.store.history()
             if method == "POST" and path == "/v1/questions":
                 return self.next_question(data)
             parts = path.strip("/").split("/")
@@ -93,7 +95,10 @@ class StudyService:
             presentation = self._presentation(parts[2])
             card = self.study.store.get(presentation["card_id"])
             if method == "GET" and len(parts) == 3:
-                return self.public_question(card, presentation["id"])
+                return {
+                    **self.public_question(card, presentation["id"]),
+                    **self.attempt(presentation, card),
+                }
             if method == "POST" and len(parts) == 4:
                 if parts[3] == "answers":
                     return self.submit_answer(presentation, card, data)
@@ -181,8 +186,36 @@ class StudyService:
             "project": card["context"]["project"] if card.get("context") else "",
         }
 
+    def attempt(self, presentation: dict, card: dict) -> dict:
+        # The stored answer is only revealed once the learner has revealed it.
+        if not presentation["revealed"]:
+            return {}
+        try:
+            grade = json.loads(presentation["feedback"])
+        except ValueError:
+            grade = None
+        if not isinstance(grade, dict):
+            text = presentation["feedback"]
+            grade = {"feedback": text} if text else None
+        return {
+            "attempt": {
+                "answer": presentation["answer"],
+                "rating": presentation["rating"],
+                "grade": grade,
+                "model_answer": card["answer"],
+                "follow_ups": self.study.store.follow_ups(card["id"]),
+            }
+        }
+
     def next_question(self, data: dict) -> dict:
-        fields(data, {"mode", "topic", "project", "exclude"})
+        fields(data, {"mode", "topic", "project", "exclude", "card_id"})
+        if data.get("card_id") is not None:
+            # Practise a specific card again; it is a fresh presentation.
+            try:
+                card = self.study.store.get(data["card_id"])
+            except (KeyError, TypeError):
+                raise ServiceError(404, "not_found", "Unknown card") from None
+            return self.public_question(card, self.study.store.present(card["id"]))
         mode, topic, project = (
             data.get("mode", "mixed"),
             data.get("topic", "all"),
