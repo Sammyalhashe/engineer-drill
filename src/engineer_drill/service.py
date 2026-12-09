@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import threading
 
 from .config import TOPICS, DrillError
@@ -35,6 +36,15 @@ def answer_text(value: object, *, required: bool = True) -> str:
     except UnicodeError as exc:
         raise ServiceError(400, "invalid_answer", "answer must contain valid Unicode text") from exc
     return value.strip()
+
+
+def feedback_text(stored: str) -> str:
+    # Presentations keep either the assessment JSON payload or plain feedback text.
+    try:
+        payload = json.loads(stored)
+    except ValueError:
+        return stored
+    return payload.get("feedback", "") if isinstance(payload, dict) else stored
 
 
 class StudyService:
@@ -92,7 +102,13 @@ class StudyService:
                     )
                     if presentation["rating"] is None:
                         self.study.store.save_submission(presentation["id"], answer, feedback)
-                    return {"id": presentation["id"], "model_answer": card["answer"]}
+                    return {
+                        "id": presentation["id"],
+                        "model_answer": card["answer"],
+                        "follow_ups": self.study.store.follow_ups(card["id"]),
+                    }
+                if parts[3] == "follow-ups":
+                    return self.ask_follow_up(presentation, card, data)
                 if parts[3] == "reviews":
                     fields(data, {"rating", "answer"})
                     if data.get("rating") not in RATINGS:
@@ -213,4 +229,29 @@ class StudyService:
             self.study.store.record_assessment(presentation["id"], answer, result)
         except ValueError as exc:
             raise ServiceError(409, "review_conflict", str(exc)) from exc
-        return result
+        return {**result, "follow_ups": self.study.store.follow_ups(card["id"])}
+
+    def ask_follow_up(self, presentation: dict, card: dict, data: dict) -> dict:
+        fields(data, {"question"})
+        question = answer_text(data.get("question"))
+        if not presentation["revealed"]:
+            raise ServiceError(
+                409, "not_revealed", "Reveal or submit an answer before asking a follow-up"
+            )
+        if self.study.demo:
+            raise ServiceError(409, "agent_required", "Follow-up questions need an agent")
+        previous = self.study.store.follow_ups(card["id"])
+        answer = self.study.agent.answer_follow_up(
+            card,
+            presentation["answer"],
+            feedback_text(presentation["feedback"]),
+            previous,
+            question,
+        )
+        self.study.store.add_follow_up(presentation["id"], card["id"], question, answer)
+        return {
+            "id": presentation["id"],
+            "question": question,
+            "answer": answer,
+            "follow_ups": self.study.store.follow_ups(card["id"]),
+        }

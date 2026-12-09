@@ -30,7 +30,7 @@ def log_path(target: str) -> str:
     if len(parts) in (3, 4) and parts[:2] == ["v1", "questions"]:
         if len(parts) == 3:
             return "/v1/questions/{id}"
-        if parts[3] in {"answers", "reveal", "reviews"}:
+        if parts[3] in {"answers", "reveal", "reviews", "follow-ups"}:
             return "/v1/questions/{id}/" + parts[3]
     return "<unknown>"
 

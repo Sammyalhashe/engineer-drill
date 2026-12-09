@@ -67,6 +67,15 @@ class Store:
                 legacy_review_id INTEGER UNIQUE
             );
             CREATE INDEX IF NOT EXISTS assessments_presentation ON assessments(presentation_id);
+            CREATE TABLE IF NOT EXISTS follow_ups (
+                id INTEGER PRIMARY KEY,
+                card_id INTEGER NOT NULL REFERENCES cards(id),
+                presentation_id TEXT,
+                at REAL NOT NULL,
+                question TEXT NOT NULL,
+                answer TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS follow_ups_card ON follow_ups(card_id);
         """)
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -189,6 +198,20 @@ class Store:
                 "UPDATE presentations SET revealed = 1, answer = ?, feedback = ? WHERE id = ?",
                 (answer, feedback, presentation_id),
             )
+
+    def add_follow_up(self, presentation_id: str, card_id: int, question: str, answer: str) -> None:
+        with self.db:
+            self.db.execute(
+                "INSERT INTO follow_ups(card_id,presentation_id,at,question,answer) VALUES(?,?,?,?,?)",
+                (card_id, presentation_id, time.time(), question, answer),
+            )
+
+    def follow_ups(self, card_id: int) -> list[dict]:
+        rows = self.db.execute(
+            "SELECT question, answer, at FROM follow_ups WHERE card_id = ? ORDER BY id",
+            (card_id,),
+        )
+        return [dict(row) for row in rows]
 
     def record_assessment(self, presentation_id: str, answer: str, result: dict) -> None:
         # Preserve every actual answer/assessment, including retries and answers

@@ -182,6 +182,29 @@ is fallible data; project behavior must still be grounded in the supplied excerp
             raise DrillError("Knowledge questions must not invent project references")
         return {"question": question, "answer": answer, "hints": hints, "references": refs}
 
+    def answer_follow_up(
+        self, card: dict, learner_answer: str, feedback: str, previous: list[dict], question: str
+    ) -> str:
+        data = self.request(
+            """The learner has seen the model answer and asks their own follow-up question
+about this card. Answer it directly and concisely, as a tutor would, grounded in the card,
+its model answer, any source excerpts, the learner's answer and feedback, and the earlier
+follow-ups. Use code only when it clarifies. If the question is unrelated to the card,
+answer briefly and say how it connects, if at all.
+Schema: {"answer": "markdown answer"}.
+""",
+            {
+                "card": card,
+                "learner_answer": learner_answer,
+                "feedback": feedback,
+                "previous_follow_ups": [
+                    {"question": f["question"], "answer": f["answer"]} for f in previous
+                ],
+                "follow_up_question": question,
+            },
+        )
+        return text_field(data, "answer")
+
     def assess(self, card: dict, answer: str) -> dict:
         data = self.request(
             """Review the learner's answer against the question, model answer, and any

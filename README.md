@@ -209,6 +209,12 @@ the model answer is available for self-review.
 | `GET /v1/questions/{id}` | Retrieve a question without revealing the answer |
 | `POST /v1/questions/{id}/reveal` | Reveal the model answer without an agent call; body `{}` or `{"answer":"draft"}` |
 | `POST /v1/questions/{id}/reviews` | Save a manual spaced-repetition rating; body `{"rating":"good"}` with optional `answer` |
+| `POST /v1/questions/{id}/follow-ups` | Ask your own follow-up question about a revealed card; body `{"question":"..."}`. The agent answers it, and the Q&A is saved with the card |
+
+Follow-up questions are saved per card, not per presentation. `reveal` and `answers` responses include
+the card's `follow_ups` (`question`, `answer`, `at`), so earlier Q&A comes back with the card;
+`GET /v1/questions/{id}` never includes them. Asking needs a revealed presentation, works after
+rating, and does not affect scheduling. Demo mode returns 409 `agent_required`.
 
 Assessment and scheduling are separate: submit an answer or reveal it before
 rating `again`, `hard`, `good`, or `easy`. IDs persist across server restarts.
@@ -251,6 +257,9 @@ Enter; use the Feedback button there. Use the source disclosure to inspect the
 snapshot for project questions. Changing filters takes effect on the next question.
 Feedback sends your answer to the configured agent. Reveal and rating actions also
 save the current draft to the study server.
+After revealing, type your own follow-up question in the box below the ratings and
+press Enter (or Ask). The agent answers it, and the Q&A is saved with the card, so it
+reappears the next time that card is revealed. Asking still works after rating.
 
 Due reviews matching the current filters come first; otherwise a new question is
 generated. Mixed mode chooses project vs. knowledge according to

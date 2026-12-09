@@ -15,6 +15,7 @@ from textual.widgets import (
     Collapsible,
     Footer,
     Header,
+    Input,
     Label,
     Markdown,
     Select,
@@ -129,6 +130,8 @@ class DrillApp(App):
     Button { margin: 0 1 1 0; min-width: 12; }
     #feedback { margin: 1 0; }
     #ratings { margin-top: 1; }
+    #follow-up-row { height: auto; margin-top: 1; }
+    #follow-up { width: 1fr; margin-right: 1; }
     #stats-dialog { width: 75%; height: 75%; border: round $accent; padding: 1 3; background: $surface; }
     StatsScreen { align: center middle; background: $background 70%; }
     #sources { margin: 1 0; }
@@ -175,6 +178,7 @@ class DrillApp(App):
         self.review_feedback = ""
         self.assessed_answer: str | None = None
         self.model_answer = ""
+        self.follow_ups: list[dict] = []
         self.completed = 0
 
     def compose(self) -> ComposeResult:
@@ -227,6 +231,9 @@ class DrillApp(App):
                         id=f"rate-{rating}",
                         variant="success" if rating == "good" else "default",
                     )
+            with Horizontal(id="follow-up-row"):
+                yield Input(placeholder="Ask your own follow-up question…", id="follow-up")
+                yield Button("Ask", id="ask")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -247,6 +254,9 @@ class DrillApp(App):
         self.query_one("#rating-label").display = self.revealed
         for rating in RATINGS:
             self.query_one(f"#rate-{rating}", Button).disabled = self.busy or self.rated
+        self.query_one("#follow-up-row").display = self.revealed
+        self.query_one("#follow-up", Input).disabled = self.busy
+        self.query_one("#ask", Button).disabled = self.busy
 
     def _status(self, message: str = "") -> None:
         prefix = "OFFLINE DEMO · " if self.settings["demo"] else ""
@@ -308,6 +318,8 @@ class DrillApp(App):
             self.review_feedback = ""
             self.assessed_answer = None
             self.model_answer = ""
+            self.follow_ups = []
+            self.query_one("#follow-up", Input).clear()
             self.query_one("#answer", TextArea).clear()
             self.query_one("#feedback", Markdown).update("")
             self._render_question()
@@ -353,6 +365,7 @@ class DrillApp(App):
         try:
             result = await asyncio.to_thread(self.client.reveal, self.card["id"], answer)
             self.model_answer = result["model_answer"]
+            self.follow_ups = result.get("follow_ups", [])
             if self.assessed_answer != answer.strip():
                 self.review_feedback = ""
                 self.assessed_answer = None
@@ -364,10 +377,46 @@ class DrillApp(App):
             self.busy = False
             self._controls()
 
+    def _follow_ups(self) -> str:
+        if not self.follow_ups:
+            return ""
+        return "\n\n## Your follow-ups\n\n" + "\n\n".join(
+            f"**Q:** {f['question']}\n\n{f['answer']}" for f in self.follow_ups
+        )
+
+    def action_follow_up(self) -> None:
+        question = self.query_one("#follow-up", Input).value.strip()
+        if self.busy or not self.card or not self.revealed or not question:
+            return
+        self.busy = True
+        self._controls()
+        self._status("Answering your follow-up…")
+        self.ask_follow_up(question)
+
+    @work(group="study")
+    async def ask_follow_up(self, question: str) -> None:
+        try:
+            result = await asyncio.to_thread(self.client.ask_follow_up, self.card["id"], question)
+            self.follow_ups = result["follow_ups"]
+            self.query_one("#follow-up", Input).clear()
+            self._show_feedback()
+            self._status("Ask another follow-up, rate, or Ctrl+N for the next question")
+        except DrillError as exc:
+            self._status(str(exc))
+        finally:
+            self.busy = False
+            self._controls()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "follow-up":
+            self.action_follow_up()
+
     def _show_feedback(self) -> None:
         self.revealed = True
         self.query_one("#feedback", Markdown).update(
-            self._model_answer() + ("\n\n" + self.review_feedback if self.review_feedback else "")
+            self._model_answer()
+            + ("\n\n" + self.review_feedback if self.review_feedback else "")
+            + self._follow_ups()
         )
         self.call_after_refresh(self.query_one("#feedback").scroll_visible, top=True)
 
@@ -395,6 +444,7 @@ class DrillApp(App):
         try:
             review = await asyncio.to_thread(self.client.assess, self.card["id"], answer)
             self.model_answer = review["model_answer"]
+            self.follow_ups = review.get("follow_ups", [])
             self.assessed_answer = answer.strip()
             self.review_feedback = (
                 f"## Feedback\n\n**Assessment:** {review['verdict']}\n\n{review['feedback']}"
@@ -472,5 +522,7 @@ class DrillApp(App):
         button_id = event.button.id or ""
         if button_id.startswith("rate-"):
             self.action_rate(button_id.removeprefix("rate-"))
+        elif button_id == "ask":
+            self.action_follow_up()
         elif button_id in ("next", "assess", "reveal", "hint"):
             getattr(self, f"action_{'next_card' if button_id == 'next' else button_id}")()

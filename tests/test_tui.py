@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from textual.widgets import Button, Markdown, Select, Static, TextArea
+from textual.widgets import Button, Input, Markdown, Select, Static, TextArea
 
 from engineer_drill.app import DrillApp
 from engineer_drill.client import APIClient, APIError
@@ -185,6 +185,32 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsInstance(app.screen.query_one("#progress-report"), Markdown)
                     await pilot.press("escape")
                     self.assertIsNotNone(app.card)
+            finally:
+                study.store.close()
+
+    async def test_follow_up_questions_after_reveal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            study = Study(Config(data_dir=Path(temp)))
+            study.store.add(seed_cards()[0])
+            try:
+                app = DrillApp(study)
+                async with app.run_test(size=(110, 45)):
+                    await self.wait_ready(app)
+                    self.assertFalse(app.query_one("#follow-up-row").display)
+                    app.action_reveal()
+                    await self.wait_ready(app)
+                    self.assertTrue(app.query_one("#follow-up-row").display)
+                    app.query_one("#follow-up", Input).value = "Why acquire on the load?"
+                    with patch.object(
+                        study.agent, "answer_follow_up", return_value="It pairs with release."
+                    ):
+                        app.action_follow_up()
+                        await self.wait_ready(app)
+                    self.assertEqual(app.query_one("#follow-up", Input).value, "")
+                    self.assertEqual(app.follow_ups[0]["answer"], "It pairs with release.")
+                    rendered = app.query_one("#feedback", Markdown).source
+                    self.assertIn("Your follow-ups", rendered)
+                    self.assertIn("Why acquire on the load?", rendered)
             finally:
                 study.store.close()
 

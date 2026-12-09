@@ -529,6 +529,61 @@ print(json.dumps(result))
         finally:
             demo.store.close()
 
+    def test_follow_ups_need_a_reveal_and_return_with_the_card(self):
+        question = self.client.next_question()
+        with patch.object(self.study.agent, "answer_follow_up", return_value="Because x.") as ask:
+            with self.assertRaises(APIError) as error:
+                self.client.ask_follow_up(question["id"], "Why?")
+            self.assertEqual(error.exception.status, 409)
+            ask.assert_not_called()
+
+            self.client.reveal(question["id"], "My attempt.")
+            result = self.client.ask_follow_up(question["id"], "  Why not seq_cst?  ")
+            self.assertEqual(result["question"], "Why not seq_cst?")
+            self.assertEqual(result["answer"], "Because x.")
+            self.assertEqual(ask.call_args.args[1], "My attempt.")
+            self.assertEqual(ask.call_args.args[3], [])
+
+            # Asking stays open after rating; earlier Q&A is passed as context.
+            self.client.rate(question["id"], "good", "My attempt.")
+            self.client.ask_follow_up(question["id"], "And on ARM?")
+            self.assertEqual(ask.call_args.args[3][0]["question"], "Why not seq_cst?")
+
+        later = self.study.store.present(question["card_id"])
+        self.assertNotIn("follow_ups", self.client.request("GET", f"/v1/questions/{later}"))
+        saved = self.client.reveal(later)["follow_ups"]
+        self.assertEqual([f["question"] for f in saved], ["Why not seq_cst?", "And on ARM?"])
+
+    def test_invalid_follow_ups_do_not_invoke_backend(self):
+        question = self.client.next_question()
+        self.client.reveal(question["id"])
+        with patch.object(self.study.agent, "answer_follow_up") as ask:
+            for body in ({}, {"question": " "}, {"question": 3}, {"question": "x", "y": 1}):
+                status, _ = self.raw(
+                    "POST",
+                    f"/v1/questions/{question['id']}/follow-ups",
+                    json.dumps(body),
+                    {"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 400)
+            ask.assert_not_called()
+
+    def test_demo_rejects_follow_ups(self):
+        demo = Study(self.config, demo=True)
+        try:
+            with RunningServer(StudyService(demo)) as server:
+                client = APIClient(server.url)
+                try:
+                    question = client.next_question()
+                    client.reveal(question["id"])
+                    with self.assertRaises(APIError) as error:
+                        client.ask_follow_up(question["id"], "Why?")
+                    self.assertEqual(error.exception.status, 409)
+                finally:
+                    client.close()
+        finally:
+            demo.store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

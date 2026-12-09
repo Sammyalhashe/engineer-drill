@@ -133,6 +133,11 @@ class APIClient:
     def assess(self, question_id: str, answer: str) -> dict:
         return self.request("POST", f"/v1/questions/{question_id}/answers", {"answer": answer})
 
+    def ask_follow_up(self, question_id: str, question: str) -> dict:
+        return self.request(
+            "POST", f"/v1/questions/{question_id}/follow-ups", {"question": question}
+        )
+
     def rate(self, question_id: str, rating: str, answer: str) -> dict:
         return self.request(
             "POST", f"/v1/questions/{question_id}/reviews", {"rating": rating, "answer": answer}
