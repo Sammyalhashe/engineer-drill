@@ -2,6 +2,7 @@ import concurrent.futures
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -253,6 +254,38 @@ class AgentTests(unittest.TestCase):
             "references": [],
         }
         self.context = Context("project", "abc", [Excerpt("main.rs", 10, 20, "10: fn main() {}")])
+
+    def sent_prompt(self, call, response: dict) -> str:
+        result = subprocess.CompletedProcess([], 0, json.dumps(response), "")
+        with patch.object(self.agent.runner, "run", return_value=result) as run:
+            call()
+        return run.call_args.kwargs["input"]
+
+    def test_prompts_ask_for_concise_plain_answers_without_trivia(self):
+        prompt = self.sent_prompt(lambda: self.agent.generate("rust", []), self.payload)
+        self.assertIn("teach the idea, not the trivia", prompt)
+        self.assertIn("roughly 80-150 words", prompt)
+        self.assertIn("only when the answer depends on it", prompt)
+        self.assertIsNone(re.search(r"\bE\d{4}\b", prompt))
+
+    def test_grading_does_not_penalise_omitted_trivia(self):
+        review = {
+            "verdict": "correct",
+            "feedback": "Good.",
+            "suggested_rating": "good",
+            "follow_up": "Why?",
+        }
+        prompt = self.sent_prompt(
+            lambda: self.agent.assess({"question": "q", "answer": "a"}, "mine"), review
+        )
+        self.assertIn("never mark an answer down for omitting error", prompt)
+
+    def test_follow_up_answers_are_short_unless_depth_is_requested(self):
+        prompt = self.sent_prompt(
+            lambda: self.agent.answer_follow_up({"question": "q"}, "", "", [], "why?"),
+            {"answer": "Because."},
+        )
+        self.assertIn("Go deeper only if the learner asks", prompt)
 
     def test_accepts_fenced_json(self):
         self.assertEqual(parse_object('```json\n{"question":"hi"}\n```'), {"question": "hi"})

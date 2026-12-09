@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import random
 
-from .agent import Agent
+from .agent import PROMPT_VERSION, Agent
 from .command import CommandRunner
 from .config import Config, DrillError
 from .deck import seed_cards
@@ -142,6 +142,7 @@ class Study:
             context=context.as_dict() if context else None,
             origin="agent",
             feature=focus,
+            prompt_version=PROMPT_VERSION,
         )
         self.runner.check_active()
         return self.store.add(card)
