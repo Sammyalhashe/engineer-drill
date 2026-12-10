@@ -135,6 +135,7 @@ class TuiTests(unittest.IsolatedAsyncioTestCase):
                         app.action_next_card()
                         await self.wait_ready(app)
                     self.assertIn("Retry me", str(app.query_one("#status", Static).render()))
+                    self.assertFalse(app.query_one("#working").display)
                     self.assertEqual(app.card["card_id"], card["id"])
                     self.assertFalse(app.query_one("#next", Button).disabled)
                     await pilot.pause()

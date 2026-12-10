@@ -18,6 +18,7 @@ from textual.widgets import (
     Header,
     Input,
     Label,
+    LoadingIndicator,
     Markdown,
     Select,
     Static,
@@ -160,7 +161,9 @@ class DrillApp(App):
     #filters { height: auto; padding: 1 2 0 2; }
     #filters Select { width: 1fr; margin-right: 1; }
     #session { height: 1fr; padding: 0 3; }
-    #status { height: auto; min-height: 2; padding: 1 0 0 0; color: $accent; }
+    #statusbar { height: 1; padding: 0 3; }
+    #working { width: 6; height: 1; min-height: 1; background: $surface; }
+    #status { width: 1fr; height: 1; color: $accent; }
     #question { margin: 0 0 1 0; }
     #answer-label { margin-top: 1; color: $text-muted; }
     #answer { height: 9; margin: 1 0; border: round $primary; }
@@ -260,7 +263,6 @@ class DrillApp(App):
                     prompt="Model",
                 )
         with VerticalScroll(id="session"):
-            yield Static("Ready", id="status", markup=False)
             yield Markdown("", id="question")
             with Collapsible(
                 title="Source excerpts · snapshot used for this question", id="sources"
@@ -289,6 +291,9 @@ class DrillApp(App):
             with Horizontal(id="follow-up-row"):
                 yield Input(placeholder="Ask your own follow-up question…", id="follow-up")
                 yield Button("Ask", id="ask")
+        with Horizontal(id="statusbar"):
+            yield LoadingIndicator(id="working")
+            yield Static("Ready", id="status", markup=False)
         yield Footer()
 
     def on_mount(self) -> None:
@@ -298,6 +303,7 @@ class DrillApp(App):
         self.action_next_card()
 
     def _controls(self) -> None:
+        self.query_one("#working").display = self.busy
         for selector in ("mode", "topic", "project"):
             self.query_one(f"#{selector}", Select).disabled = self.busy
         for select in self.query("#model").results(Select):
